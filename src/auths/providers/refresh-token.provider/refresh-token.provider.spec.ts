@@ -22,6 +22,7 @@ describe('RefreshTokenProvider', () => {
 
   const jwtConfiguration = {
     secret: 'test-secret',
+    secretRefresh: 'refresh-secret',
     audience: 'test-audience',
     issuer: 'test-issuer',
   };
@@ -75,7 +76,7 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should return new tokens on successful refresh', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1 });
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'refresh' });
     usersService.findById.mockResolvedValue(mockUser);
     generateTokensProvider.generateLoginTokens.mockResolvedValue({
       accessToken: 'new-access',
@@ -91,7 +92,7 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should verify token with correct secret, audience, and issuer', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1 });
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'refresh' });
     usersService.findById.mockResolvedValue(mockUser);
     generateTokensProvider.generateLoginTokens.mockResolvedValue({
       accessToken: 'a',
@@ -103,7 +104,7 @@ describe('RefreshTokenProvider', () => {
     expect(jwtService.verifyAsync).toHaveBeenCalledWith(
       refreshTokenDto.refreshToken,
       {
-        secret: jwtConfiguration.secret,
+        secret: jwtConfiguration.secretRefresh,
         audience: jwtConfiguration.audience,
         issuer: jwtConfiguration.issuer,
       },
@@ -111,7 +112,7 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should call findById with throwUnauthorized=true', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1 });
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'refresh' });
     usersService.findById.mockResolvedValue(mockUser);
     generateTokensProvider.generateLoginTokens.mockResolvedValue({
       accessToken: 'a',
@@ -132,7 +133,7 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should throw UnauthorizedException when user not found', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 999 });
+    jwtService.verifyAsync.mockResolvedValue({ id: 999, token_use: 'refresh' });
     usersService.findById.mockResolvedValue(undefined);
 
     await expect(provider.execute(refreshTokenDto)).rejects.toThrow(
@@ -141,7 +142,7 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should generate new tokens for the found user', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1 });
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'refresh' });
     usersService.findById.mockResolvedValue(mockUser);
     generateTokensProvider.generateLoginTokens.mockResolvedValue({
       accessToken: 'a',
@@ -156,11 +157,24 @@ describe('RefreshTokenProvider', () => {
   });
 
   it('should throw when the refresh token has been revoked', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1, jti: 'j1' });
+    jwtService.verifyAsync.mockResolvedValue({
+      id: 1,
+      jti: 'j1',
+      token_use: 'refresh',
+    });
     refreshTokenStore.isValid.mockResolvedValue(false);
 
     await expect(provider.execute(refreshTokenDto)).rejects.toThrow(
       new UnauthorizedException('Session expired'),
     );
+  });
+
+  it('should reject an access token presented as a refresh token', async () => {
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'access' });
+
+    await expect(provider.execute(refreshTokenDto)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(generateTokensProvider.generateLoginTokens).not.toHaveBeenCalled();
   });
 });

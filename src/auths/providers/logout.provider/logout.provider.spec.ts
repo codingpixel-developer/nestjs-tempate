@@ -18,10 +18,22 @@ describe('LogoutProvider', () => {
   });
 
   it('revokes the jti from a valid refresh token', async () => {
-    jwtService.verifyAsync.mockResolvedValue({ id: 1, jti: 'j1' });
+    jwtService.verifyAsync.mockResolvedValue({
+      id: 1,
+      jti: 'j1',
+      token_use: 'refresh',
+    });
     const result = await provider.logout('token');
     expect(store.revoke).toHaveBeenCalledWith(1, 'j1');
     expect(result).toEqual({ message: 'Logged out' });
+  });
+
+  it('refuses an access token', async () => {
+    jwtService.verifyAsync.mockResolvedValue({ id: 1, token_use: 'access' });
+    await expect(provider.logout('token')).rejects.toThrow(
+      'Invalid refresh token',
+    );
+    expect(store.revoke).not.toHaveBeenCalled();
   });
 
   it('throws Unauthorized for an invalid refresh token', async () => {
