@@ -245,28 +245,44 @@ Do **not** apply this relation automatically -- let the user decide the target e
 import { Auth } from '@/auths/decorators/auth.decorator';
 import { AuthType } from '@/auths/enums/auth-type.enum';
 import { StripeConfig } from '@/config/stripe.config';
+import { REDIS_CLIENT } from '@/redis/redis.constants';
 import {
   BadRequestException,
   Controller,
+  Headers,
+  HttpCode,
+  Inject,
+  InternalServerErrorException,
+  Logger,
   Post,
   RawBody,
-  Headers,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import Redis from 'ioredis';
 import Stripe from 'stripe';
 import { StripeService } from './providers/stripe.service';
 
+// Stripe retries for up to 3 days; keep processed ids at least that long.
+const EVENT_TTL_SECONDS = 4 * 24 * 60 * 60;
+
 @ApiExcludeController()
 @Auth(AuthType.None)
+// Stripe bursts deliveries from a few IPs; the global ThrottlerGuard would 429 them.
+@SkipThrottle()
 @Controller('stripe')
 export class StripeWebhookController {
+  private readonly logger = new Logger(StripeWebhookController.name);
+
   constructor(
     private readonly stripeService: StripeService,
     private readonly configService: ConfigService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
   @Post('webhook')
+  @HttpCode(200)
   async handleWebhook(
     @RawBody() rawBody: Buffer,
     @Headers('stripe-signature') signature: string,
@@ -284,7 +300,24 @@ export class StripeWebhookController {
       throw new BadRequestException('Invalid Stripe signature');
     }
 
-    await this.handleEvent(event);
+    // Stripe delivers at least once: claim the event id so a retry or a
+    // duplicate delivery is acknowledged without running the handler twice.
+    const key = `stripe:event:${event.id}`;
+    const claimed = await this.redis.set(key, '1', 'EX', EVENT_TTL_SECONDS, 'NX');
+    if (!claimed) {
+      return { received: true, duplicate: true };
+    }
+
+    try {
+      await this.handleEvent(event);
+    } catch (error) {
+      // Release the claim and answer 5xx so Stripe retries. Never let a
+      // handler's 4xx (NotFound, BadRequest...) reach Stripe for an event we
+      // failed to process.
+      await this.redis.del(key);
+      this.logger.error(`Stripe event ${event.id} (${event.type}) failed`, error);
+      throw new InternalServerErrorException('Webhook handler failed');
+    }
     return { received: true };
   }
 
@@ -297,6 +330,13 @@ export class StripeWebhookController {
 ```
 
 Add this controller to `stripe.module.ts` `controllers` array.
+
+Webhook rules this controller follows (keep them when adding cases):
+
+- **Bad signature** → 400. **Handler failure** → 500, so Stripe retries. **Handled, duplicate or unhandled event type** → 200.
+- **Dedupe:** the event id is claimed in Redis (`SET NX`, 4-day TTL) before the handler runs, and released if the handler throws. Handlers must still be idempotent: re-check the record's state (e.g. "already paid") before changing it.
+- **No throttling:** `@SkipThrottle()` keeps the global `ThrottlerGuard` off this route.
+- If the project has no Redis, use a `stripe_events` table with a unique `event_id` column instead: insert first, skip on unique violation, delete the row if the handler throws.
 
 ### If payment method = Checkout (or Both)
 
@@ -406,28 +446,44 @@ Same pattern as the account webhook controller but uses `connectedWebhookSecret`
 import { Auth } from '@/auths/decorators/auth.decorator';
 import { AuthType } from '@/auths/enums/auth-type.enum';
 import { StripeConfig } from '@/config/stripe.config';
+import { REDIS_CLIENT } from '@/redis/redis.constants';
 import {
   BadRequestException,
   Controller,
+  Headers,
+  HttpCode,
+  Inject,
+  InternalServerErrorException,
+  Logger,
   Post,
   RawBody,
-  Headers,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import Redis from 'ioredis';
 import Stripe from 'stripe';
 import { StripeService } from './providers/stripe.service';
 
+// Stripe retries for up to 3 days; keep processed ids at least that long.
+const EVENT_TTL_SECONDS = 4 * 24 * 60 * 60;
+
 @ApiExcludeController()
 @Auth(AuthType.None)
+// Stripe bursts deliveries from a few IPs; the global ThrottlerGuard would 429 them.
+@SkipThrottle()
 @Controller('stripe')
 export class StripeConnectedWebhookController {
+  private readonly logger = new Logger(StripeConnectedWebhookController.name);
+
   constructor(
     private readonly stripeService: StripeService,
     private readonly configService: ConfigService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
   @Post('connected-webhook')
+  @HttpCode(200)
   async handleWebhook(
     @RawBody() rawBody: Buffer,
     @Headers('stripe-signature') signature: string,
@@ -445,7 +501,24 @@ export class StripeConnectedWebhookController {
       throw new BadRequestException('Invalid Stripe signature');
     }
 
-    await this.handleEvent(event);
+    // Stripe delivers at least once: claim the event id so a retry or a
+    // duplicate delivery is acknowledged without running the handler twice.
+    const key = `stripe:event:${event.id}`;
+    const claimed = await this.redis.set(key, '1', 'EX', EVENT_TTL_SECONDS, 'NX');
+    if (!claimed) {
+      return { received: true, duplicate: true };
+    }
+
+    try {
+      await this.handleEvent(event);
+    } catch (error) {
+      // Release the claim and answer 5xx so Stripe retries. Never let a
+      // handler's 4xx (NotFound, BadRequest...) reach Stripe for an event we
+      // failed to process.
+      await this.redis.del(key);
+      this.logger.error(`Stripe event ${event.id} (${event.type}) failed`, error);
+      throw new InternalServerErrorException('Webhook handler failed');
+    }
     return { received: true };
   }
 
