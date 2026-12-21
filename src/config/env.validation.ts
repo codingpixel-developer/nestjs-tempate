@@ -20,6 +20,7 @@ export default Joi.object({
   /* JWT configuration */
   JWT_SECRET: Joi.string().required(),
   JWT_SECRET_ADMIN: Joi.string().required(),
+  JWT_SECRET_REFRESH: Joi.string(),
   JWT_SECRET_VERIFICATION: Joi.string().required(),
   JWT_SECRET_RESET_PASSWORD: Joi.string().required(),
   JWT_TOKEN_AUDIENCE: Joi.required(),

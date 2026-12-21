@@ -21,6 +21,7 @@ describe('GenerateTokensProvider', () => {
   const jwtConfiguration = {
     secret: 'test-secret',
     secretAdmin: 'admin-secret',
+    secretRefresh: 'refresh-secret',
     secretVerification: 'verify-secret',
     secretResetPassword: 'reset-secret',
     audience: 'test-audience',
@@ -101,7 +102,12 @@ describe('GenerateTokensProvider', () => {
       await provider.generateLoginTokens(mockUser);
 
       expect(jwtService.signAsync).toHaveBeenCalledWith(
-        { id: mockUser.id, email: mockUser.email, type: mockUser.type },
+        {
+          id: mockUser.id,
+          email: mockUser.email,
+          type: mockUser.type,
+          token_use: 'access',
+        },
         {
           audience: jwtConfiguration.audience,
           issuer: jwtConfiguration.issuer,
@@ -123,11 +129,12 @@ describe('GenerateTokensProvider', () => {
           id: mockUser.id,
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           jti: expect.any(String),
+          token_use: 'refresh',
         },
         {
           audience: jwtConfiguration.audience,
           issuer: jwtConfiguration.issuer,
-          secret: jwtConfiguration.secret,
+          secret: jwtConfiguration.secretRefresh,
           expiresIn: jwtConfiguration.refreshTokenTtl,
         },
       );
@@ -156,7 +163,12 @@ describe('GenerateTokensProvider', () => {
       await provider.generateAdminLoginTokens(mockAdmin);
 
       expect(jwtService.signAsync).toHaveBeenCalledWith(
-        { id: mockAdmin.id, email: mockAdmin.email, isAdmin: true },
+        {
+          id: mockAdmin.id,
+          email: mockAdmin.email,
+          isAdmin: true,
+          token_use: 'access',
+        },
         {
           audience: jwtConfiguration.audience,
           issuer: jwtConfiguration.issuer,
@@ -179,6 +191,7 @@ describe('GenerateTokensProvider', () => {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           jti: expect.any(String),
           isAdmin: true,
+          token_use: 'refresh',
         },
         {
           audience: jwtConfiguration.audience,

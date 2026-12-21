@@ -13,6 +13,7 @@ import { ActiveUserData } from '@/common/interfaces/active-user-data.interface';
 import { Admin } from '@/admin/entities/admin.entity';
 import { randomUUID } from 'crypto';
 import { RefreshTokenStore } from '../refresh-token-store/refresh-token-store.service';
+import { TokenUse } from '../../enums/token-use.enum';
 
 @Injectable()
 export class GenerateTokensProvider {
@@ -64,19 +65,19 @@ export class GenerateTokensProvider {
     const jti = randomUUID();
     const [accessToken, refreshToken] = await Promise.all([
       // Generate Access Token with Email
-      this.signToken<Partial<ActiveUserData>>(
+      this.signToken<Partial<ActiveUserData> & { token_use: TokenUse }>(
         user.id,
         this.jwtConfiguration.secret,
         this.jwtConfiguration.accessTokenTtl,
-        { email: user.email, type: user.type },
+        { email: user.email, type: user.type, token_use: TokenUse.Access },
       ),
 
       // Generate Refresh token with a jti tracked in the store for revocation
       this.signToken(
         user.id,
-        this.jwtConfiguration.secret,
+        this.jwtConfiguration.secretRefresh,
         this.jwtConfiguration.refreshTokenTtl,
-        { jti },
+        { jti, token_use: TokenUse.Refresh },
       ),
     ]);
     await this.refreshTokenStore.store(
@@ -129,11 +130,11 @@ export class GenerateTokensProvider {
     const jti = randomUUID();
     const [accessToken, refreshToken] = await Promise.all([
       // Generate Access Token with Email and Admin flag
-      this.signToken<Partial<ActiveUserData>>(
+      this.signToken<Partial<ActiveUserData> & { token_use: TokenUse }>(
         admin.id,
         this.jwtConfiguration.secretAdmin,
         this.jwtConfiguration.accessTokenTtl,
-        { email: admin.email, isAdmin: true },
+        { email: admin.email, isAdmin: true, token_use: TokenUse.Access },
       ),
 
       // Generate Refresh token with Admin flag and a tracked jti
@@ -141,7 +142,7 @@ export class GenerateTokensProvider {
         admin.id,
         this.jwtConfiguration.secretAdmin,
         this.jwtConfiguration.refreshTokenTtl,
-        { jti, isAdmin: true },
+        { jti, isAdmin: true, token_use: TokenUse.Refresh },
       ),
     ]);
     await this.refreshTokenStore.store(

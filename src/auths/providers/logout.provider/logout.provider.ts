@@ -3,6 +3,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { RefreshTokenStore } from '../refresh-token-store/refresh-token-store.service';
+import { TokenUse } from '../../enums/token-use.enum';
 
 @Injectable()
 export class LogoutProvider {
@@ -18,11 +19,15 @@ export class LogoutProvider {
       const payload = await this.jwtService.verifyAsync<{
         id: number;
         jti: string;
+        token_use?: TokenUse;
       }>(refreshToken, {
-        secret: this.jwtConfiguration.secret,
+        secret: this.jwtConfiguration.secretRefresh,
         audience: this.jwtConfiguration.audience,
         issuer: this.jwtConfiguration.issuer,
       });
+      if (payload.token_use !== TokenUse.Refresh) {
+        throw new UnauthorizedException();
+      }
       await this.refreshTokenStore.revoke(payload.id, payload.jti);
     } catch {
       throw new UnauthorizedException('Invalid refresh token');

@@ -9,6 +9,7 @@ import type { ConfigType } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import jwtConfig from '../../config/jwt.config';
+import { TokenUse } from '../enums/token-use.enum';
 import { UsersService } from '@/users/providers/users.service/users.service';
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
@@ -27,7 +28,7 @@ export class AccessTokenGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    let payload: any;
+    let payload: { id: number; token_use?: TokenUse };
     try {
       payload = await this.jwtService.verifyAsync(token, {
         secret: this.jwtConfiguration.secret,
@@ -35,6 +36,11 @@ export class AccessTokenGuard implements CanActivate {
         issuer: this.jwtConfiguration.issuer,
       });
     } catch {
+      throw new UnauthorizedException();
+    }
+    // "Must be access", not "must not be refresh": tokens minted before the
+    // claim existed are refused too.
+    if (payload.token_use !== TokenUse.Access) {
       throw new UnauthorizedException();
     }
     request['user'] = await this.usersService.findById(
